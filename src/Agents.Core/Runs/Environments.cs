@@ -20,7 +20,7 @@ public interface ITaskEnvironmentProvider
 
 /// <summary>
 /// Fail-fast checks before an agent starts: the repository must be exactly at the task's base commit and clean
-/// (otherwise the extracted patch would contain things the agent did not write), and python must work through the
+/// (otherwise the extracted patch would contain things the agent did not write; the instance images add one "SWE-bench" commit on top of the base commit, which is accepted), and python must work through the
 /// container prelude (the conda activation line is unconfirmed for the SWE-bench images).
 /// </summary>
 public static class EnvironmentVerifier
@@ -40,8 +40,26 @@ public static class EnvironmentVerifier
         var head = lines.FirstOrDefault() ?? string.Empty;
         if (!string.Equals(head, task.BaseCommit, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException(
-                $"The repository is at {head} but the task expects base commit {task.BaseCommit}.");
+            // The SWE-bench instance images put one extra commit ("SWE-bench") on top of the base commit. Accept HEAD
+            // when the base commit is its ancestor and at most one commit separates them; anything else is a
+            // different code state and would invalidate the comparison.
+            if (!Regex.IsMatch(task.BaseCommit, "^[0-9a-fA-F]{7,40}$"))
+            {
+                throw new InvalidOperationException($"The task's base commit is not a commit hash: {task.BaseCommit}");
+            }
+
+            var ahead = await executor
+                .RunAsync(
+                    $"git merge-base --is-ancestor {task.BaseCommit} HEAD && git rev-list --count {task.BaseCommit}..HEAD",
+                    TimeSpan.FromSeconds(60), null, ct)
+                .ConfigureAwait(false);
+            var count = ahead.Ok && int.TryParse(ahead.StdOut.Trim(), out var n) ? n : -1;
+            if (count is < 0 or > 1)
+            {
+                throw new InvalidOperationException(
+                    $"The repository is at {head} but the task expects base commit {task.BaseCommit}"
+                    + (count > 1 ? $" ({count} commits ahead)." : " (not an ancestor of HEAD)."));
+            }
         }
 
         if (lines.Length > 1)
