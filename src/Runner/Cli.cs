@@ -362,12 +362,20 @@ internal static class Cli
                      "--predictions_path", Path.GetFullPath(predictions.Path),
                      "--max_workers", args.GetInt("max-workers", 4).ToString(CultureInfo.InvariantCulture),
                      "--run_id", evalRunId,
-                     "--cache_level", args.Get("cache-level", "env"),
-                     "--instance_ids",
                  })
         {
             start.ArgumentList.Add(part);
         }
+
+        // swebench 5.x no longer has --cache_level (the old default "env" made it exit with a usage error), so the
+        // flag is only passed when asked for with --cache-level, for harness versions that still support it.
+        if (args.Has("cache-level"))
+        {
+            start.ArgumentList.Add("--cache_level");
+            start.ArgumentList.Add(args.Get("cache-level", "env"));
+        }
+
+        start.ArgumentList.Add("--instance_ids");
 
         foreach (var run in predictions.Runs)
         {
