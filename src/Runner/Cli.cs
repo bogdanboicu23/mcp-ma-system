@@ -407,6 +407,16 @@ internal static class Cli
         {
             if (!results.Evaluated.Contains(run.InstanceId))
             {
+                // The evaluator skips empty patches. An empty patch is a failure of the system under test
+                // (it produced nothing), not an infrastructure error, so it counts as unresolved.
+                var patchPath = Path.Combine(store.RunDir(run.RunId), "patch.diff");
+                var emptyPatch = !File.Exists(patchPath) || string.IsNullOrWhiteSpace(File.ReadAllText(patchPath));
+                if (emptyPatch)
+                {
+                    store.WriteVerdict(run.RunId, new Verdict(false, evalRunId, DateTimeOffset.UtcNow));
+                    evaluated++;
+                }
+
                 continue;
             }
 
